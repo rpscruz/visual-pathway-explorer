@@ -1,0 +1,925 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Visual Pathway Explorer</title>
+<meta name="viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: structures list | 3D stage | lesion simulator + field result (stacked on narrow screens) */
+:root{
+  --bg:#f2f5fa; --panel:#ffffff; --fg:#0d1a3a; --dim:#56627e; --line:#d5dce9;
+  --accent:#12285f; --accent-fg:#ffffff;
+  --vf-l:#e8a000; --vf-r:#0aa4e6; --vf-l-soft:#fbd685; --vf-r-soft:#aee0f6;
+  --blocked:#0a0f1f; --dead:#9aa4b8; --stage:#e5eaf3; --brain:#e3a08c; --eye:#ffffff;
+  --lesion:#ff2d2d; --label-bg:rgba(255,255,255,.82);
+  --font-body:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0a1124; --panel:#111a35; --fg:#e7ecf8; --dim:#93a0c0; --line:#26335c;
+    --accent:#a9c1ff; --accent-fg:#0a1124;
+    --vf-l:#ffb81f; --vf-r:#35bdf5; --vf-l-soft:#8a6410; --vf-r-soft:#1f6f94;
+    --blocked:#02040a; --dead:#4d5878; --stage:#060b1a; --brain:#d99a9a; --eye:#dfe6f5;
+    --lesion:#ff3b3b; --label-bg:rgba(10,17,36,.78); color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0a1124; --panel:#111a35; --fg:#e7ecf8; --dim:#93a0c0; --line:#26335c;
+  --accent:#a9c1ff; --accent-fg:#0a1124;
+  --vf-l:#ffb81f; --vf-r:#35bdf5; --vf-l-soft:#8a6410; --vf-r-soft:#1f6f94;
+  --blocked:#02040a; --dead:#4d5878; --stage:#060b1a; --brain:#d99a9a; --eye:#dfe6f5;
+  --lesion:#ff3b3b; --label-bg:rgba(10,17,36,.78); color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--fg); font:14px/1.45 var(--font-body);
+  padding-block:18px 28px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+.wrap{max-width:1640px;margin:0 auto}
+header{margin-bottom:14px}
+h1{font-size:20px;font-weight:600;margin:0 0 2px;letter-spacing:-.01em;text-wrap:balance}
+header p{margin:0;color:var(--dim);max-width:70ch}
+h2{font:500 11px/1.2 var(--font-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--dim);margin:0 0 10px}
+h3{font:500 11px/1.2 var(--font-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--dim);margin:14px 0 6px}
+.grid{display:grid;gap:14px;grid-template-columns:256px minmax(0,1fr) 356px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.stage{
+  position:relative;height:calc(100vh - 130px);min-height:520px;max-height:840px;
+  background:var(--stage);border:1px solid var(--line);border-radius:10px;overflow:hidden;min-width:0;
+}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}
+.stage canvas:active{cursor:grabbing}
+.views{position:absolute;top:10px;left:10px;display:flex;gap:6px;z-index:2}
+.legend{
+  position:absolute;left:10px;bottom:10px;z-index:2;display:flex;flex-wrap:wrap;gap:4px 14px;
+  font:400 11px var(--font-mono);color:var(--dim);background:var(--label-bg);padding:6px 9px;border-radius:6px;
+  max-width:calc(100% - 20px);
+}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.hint{position:absolute;right:10px;bottom:12px;z-index:2;font:400 11px var(--font-mono);color:var(--dim);text-align:right}
+.viewbox{
+  position:absolute;top:10px;right:10px;z-index:2;width:min(30%,250px);
+  background:var(--label-bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;
+  pointer-events:none;
+}
+.viewbox .vh{margin-bottom:2px}
+.viewbox .vh .btn{pointer-events:auto;padding:1px 7px;font-size:11px}
+.viewbox.collapsed .vbody{display:none}
+.viewbox .fields{gap:4px}
+.viewbox .fields figcaption{font-size:10px}
+.viewbox .fnote{font-size:10px}
+.vh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.vt{font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.vb{display:flex;gap:4px}
+.vb .btn{padding:2px 7px;font-size:11px}
+.pview{margin-top:14px}
+.pview canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:6px;background:#000;border:1px solid var(--line)}
+.viewbox .fnote{margin:4px 0 0}
+.lbl{position:absolute;left:0;top:0;pointer-events:none;z-index:1;will-change:transform}
+.lbl .t{
+  display:inline-block;transform:translate(8px,-50%);font:500 11px var(--font-mono);color:var(--fg);
+  background:var(--label-bg);border:1px solid var(--line);padding:2px 6px;border-radius:4px;white-space:nowrap;
+}
+.lbl::before{content:"";position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--fg)}
+.btn{
+  font:500 12px var(--font-body);color:var(--fg);background:var(--panel);border:1px solid var(--line);
+  border-radius:6px;padding:5px 10px;cursor:pointer;line-height:1.2;
+}
+.btn:hover{border-color:var(--dim)}
+.btn[aria-pressed="true"],.btn.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.btn:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.ghost{background:transparent}
+.row{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
+.row:last-of-type{border-bottom:0}
+.row label{flex:1;min-width:0;display:flex;align-items:center;gap:8px;cursor:pointer}
+.row small{display:block;color:var(--dim);font-size:11px;line-height:1.2}
+.row .solo{padding:2px 7px;font-size:11px}
+.sw{flex:none;width:10px;height:10px;border-radius:50%;background:var(--dim)}
+.sw.both{background:linear-gradient(90deg,var(--vf-l) 50%,var(--vf-r) 50%)}
+.sw.l{background:var(--vf-l)} .sw.r{background:var(--vf-r)}
+input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px;margin:0;flex:none}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.opt{display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{border:0;border-radius:0;padding:7px 10px}
+.lgrp{display:grid;gap:5px}
+.lbtn{text-align:left;width:100%;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.lbtn span:last-child{font:400 11px var(--font-mono);opacity:.75}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:2px 4px 2px 10px;font-size:12px}
+.chip button{border:0;background:transparent;color:var(--dim);cursor:pointer;font-size:14px;line-height:1;padding:2px 6px;border-radius:999px}
+.chip button:hover{color:var(--fg)}
+.result{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.verdict{font-size:16px;font-weight:600;line-height:1.3;margin:0 0 10px;text-wrap:balance}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fields figure{margin:0;text-align:center}
+.fields figcaption{font:500 11px var(--font-mono);color:var(--dim);margin-top:2px}
+.fields svg{width:100%;height:auto;display:block;max-width:190px;margin:0 auto}
+.fields path{stroke:var(--panel);stroke-width:1.2}
+.fs-L{fill:var(--vf-l-soft)} .fs-R{fill:var(--vf-r-soft)} .fb{fill:var(--blocked)}
+.fields .ring{fill:none;stroke:var(--dim);stroke-width:1}
+.fields .cross{stroke:var(--panel);stroke-width:.8;opacity:.6}
+.fields .fix{fill:var(--fg);stroke:var(--panel);stroke-width:1}
+.fields .bs{fill:none;stroke:var(--fg);stroke-width:1;stroke-dasharray:2 2}
+.fields .side{font:500 9px var(--font-mono);fill:var(--dim)}
+.fnote{font-size:11px;color:var(--dim);margin:8px 0 0}
+.notes{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:8px}
+.notes li{font-size:12.5px;color:var(--dim)}
+.notes b{color:var(--fg);font-weight:600}
+.empty{font-size:12.5px;color:var(--dim);margin:6px 0 0}
+footer{margin-top:14px;color:var(--dim);font-size:12px}
+@media (max-width:1100px){
+  .grid{grid-template-columns:1fr 1fr}
+  .stage{grid-column:1/-1;order:-1;height:68vh;min-height:440px}
+}
+@media (max-width:700px){
+  .views{flex-direction:column}
+  .viewbox{width:min(58%,300px);padding:6px}
+  .viewbox .vh{flex-direction:column;align-items:flex-start;gap:4px}
+  .grid{grid-template-columns:minmax(0,1fr)}
+  .stage{height:62vh;min-height:380px}
+  .sim{order:0}
+  .struct{order:1}
+  .hint{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Visual Pathway Explorer</h1>
+    <p>Drag to rotate, scroll or pinch to zoom. Turn structures on and off, then place lesions along the pathway to see which part of each eye's visual field is lost.</p>
+  </header>
+
+  <main class="grid">
+    <aside class="panel struct" aria-label="Structures">
+      <h2>Structures</h2>
+      <div id="partRows"></div>
+      <div class="btns">
+        <button class="btn ghost" id="showAll" type="button">Show all</button>
+        <button class="btn ghost" id="hideAll" type="button">Hide all</button>
+      </div>
+      <h3>Fibres by visual field</h3>
+      <label class="opt"><input type="checkbox" id="sideL" checked><i class="sw l"></i>Left visual field</label>
+      <label class="opt"><input type="checkbox" id="sideR" checked><i class="sw r"></i>Right visual field</label>
+      <h3>Display</h3>
+      <label class="opt"><input type="checkbox" id="optLabels" checked>Labels</label>
+      <label class="opt"><input type="checkbox" id="optSignal">Signal flow</label>
+      <label class="opt" style="display:block;cursor:default">Brain outline opacity
+        <input type="range" id="brainOp" min="0" max="100" value="50" aria-label="Brain outline opacity">
+      </label>
+    </aside>
+
+    <section class="stage" id="stage" aria-label="3D model of the visual pathway">
+      <div class="views">
+        <button class="btn" type="button" data-view="top">Top</button>
+        <button class="btn" type="button" data-view="oblique">Oblique</button>
+        <button class="btn" type="button" data-view="side">Side</button>
+      </div>
+      <div class="hint">top view: patient's right = screen right</div>
+      <div class="viewbox">
+        <div class="vh">
+          <span class="vt">Visual fields</span>
+          <button class="btn ghost" type="button" id="vbToggle" aria-expanded="true" aria-controls="vbBody">Hide</button>
+        </div>
+        <div id="vbBody" class="vbody">
+          <div class="fields">
+            <figure><div id="fld-L"></div><figcaption>Left eye (OS)</figcaption></figure>
+            <figure><div id="fld-R"></div><figcaption>Right eye (OD)</figcaption></figure>
+          </div>
+          <p class="fnote">Black = lost. Centre disc = macula. Dashed oval = blind spot.</p>
+        </div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--vf-l)"></i>Left visual field</span>
+        <span><i style="background:var(--vf-r)"></i>Right visual field</span>
+        <span><i style="background:var(--dead)"></i>No signal</span>
+        <span><i style="background:var(--lesion)"></i>Lesion</span>
+      </div>
+    </section>
+
+    <aside class="panel sim" aria-label="Lesion simulator">
+      <h2>Lesion simulator</h2>
+      <div class="seg" role="group" aria-label="Side of the lesion">
+        <button class="btn on" type="button" id="sideBtnR" aria-pressed="true">Right side</button>
+        <button class="btn" type="button" id="sideBtnL" aria-pressed="false">Left side</button>
+      </div>
+      <div id="lesionGroups"></div>
+      <h3>Active lesions</h3>
+      <div id="chips" class="chips"></div>
+      <div class="btns"><button class="btn ghost" id="clearLes" type="button">Clear all lesions</button></div>
+
+      <div class="result">
+        <h2>Field result</h2>
+        <p class="verdict" id="verdict" aria-live="polite"></p>
+        <div class="pview">
+          <div class="vh">
+            <span class="vt">Patient's view</span>
+            <div class="vb" role="group" aria-label="Which eye">
+              <button class="btn on" type="button" data-eye="both" aria-pressed="true">Both</button>
+              <button class="btn" type="button" data-eye="L" aria-pressed="false">Left eye</button>
+              <button class="btn" type="button" data-eye="R" aria-pressed="false">Right eye</button>
+            </div>
+          </div>
+          <canvas id="viewCanvas" width="320" height="180" role="img" aria-label="Simulated view with the current field defect"></canvas>
+          <p class="fnote" id="viewNote"></p>
+        </div>
+        <ul class="notes" id="notes"></ul>
+      </div>
+    </aside>
+  </main>
+  <footer>Schematic teaching model. Fibre routes and proportions are simplified and not to scale.</footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function(){
+'use strict';
+var T = window.THREE;
+var $ = function(s,r){ return (r||document).querySelector(s); };
+var tok = function(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); };
+var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+var EYES = ['L','R'];
+var QS = ['L-up','L-lo','R-up','R-lo'];          // visual-field quadrants (patient's left/right, upper/lower)
+var X = {L:-1, R:1};
+var opp = function(s){ return s==='R' ? 'L' : 'R'; };
+var half = function(v){ return [v+'-up', v+'-lo']; };
+var stOf = function(q){ return q[0]==='L' ? 1 : -1; };   // left field is carried by the RIGHT hemisphere (+x)
+var PHI = {'L-lo':[0,Math.PI/2],'R-lo':[Math.PI/2,Math.PI],'R-up':[Math.PI,1.5*Math.PI],'L-up':[1.5*Math.PI,2*Math.PI]};
+var V = function(x,y,z){ return new T.Vector3(x,y,z); };
+function rng(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; var t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+
+/* ---------- theme colours ---------- */
+var C = {};
+function readTheme(){
+  C.l = new T.Color(tok('--vf-l')); C.r = new T.Color(tok('--vf-r'));
+  C.dead = new T.Color(tok('--dead')); C.brain = new T.Color(tok('--brain'));
+  C.eye = new T.Color(tok('--eye')); C.lesion = new T.Color(tok('--lesion')); C.fg = new T.Color(tok('--fg'));
+}
+readTheme();
+var vfColor = function(q){ return q[0]==='L' ? C.l : C.r; };
+
+/* ---------- renderer / scene ---------- */
+var stage = $('#stage');
+var renderer = new T.WebGLRenderer({antialias:true, alpha:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+renderer.setClearColor(0x000000,0);
+stage.insertBefore(renderer.domElement, stage.firstChild);
+var scene = new T.Scene();
+var camera = new T.PerspectiveCamera(38,1,0.1,300);
+var controls = new T.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minDistance = 10; controls.maxDistance = 90;
+var TARGET = V(0,0,-0.6);
+controls.target.copy(TARGET);
+scene.add(new T.AmbientLight(0xffffff,0.8));
+var dl = new T.DirectionalLight(0xffffff,0.55); dl.position.set(10,30,12); scene.add(dl);
+
+var PARTS = ['eyes','nerves','chiasm','tracts','lgn','meyer','parietal','v1','brain'];
+var parts = {};
+PARTS.forEach(function(p){ var g=new T.Group(); scene.add(g); parts[p]={g:g,on:true}; });
+var sideOn = {L:true,R:true};
+var vfMeshes = [];
+function addVf(mesh,vf,part){ mesh.userData.vf=vf; vfMeshes.push(mesh); parts[part].g.add(mesh); }
+
+/* ---------- brain outline ---------- */
+var brainMats = [];
+[-1,1].forEach(function(s){
+  var m = new T.MeshPhongMaterial({color:C.brain,transparent:true,opacity:0.14,depthWrite:false,shininess:10});
+  var mesh = new T.Mesh(new T.SphereGeometry(1,40,28),m);
+  mesh.scale.set(4.2,3.8,9.6); mesh.position.set(s*2.2,0,1.8);
+  var wm = new T.LineBasicMaterial({color:C.brain,transparent:true,opacity:0.2,depthWrite:false});
+  var w = new T.LineSegments(new T.WireframeGeometry(new T.SphereGeometry(1,16,12)),wm);
+  w.scale.copy(mesh.scale); w.position.copy(mesh.position);
+  parts.brain.g.add(mesh); parts.brain.g.add(w);
+  brainMats.push({m:m,base:0.14},{m:wm,base:0.2});
+});
+
+/* ---------- eyes and retina ---------- */
+function sphPatch(r,th0,th1,ph0,ph1){
+  var nt=6, np=10, pos=[], idx=[], i, j;
+  for(i=0;i<=nt;i++){ var th=th0+(th1-th0)*i/nt;
+    for(j=0;j<=np;j++){ var ph=ph0+(ph1-ph0)*j/np;
+      pos.push(r*Math.sin(th)*Math.cos(ph), r*Math.sin(th)*Math.sin(ph), r*Math.cos(th)); } }
+  for(i=0;i<nt;i++) for(j=0;j<np;j++){ var a=i*(np+1)+j, b=a+1, c=a+np+1, d=c+1; idx.push(a,c,b,b,c,d); }
+  var g=new T.BufferGeometry(); g.setAttribute('position',new T.Float32BufferAttribute(pos,3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+var eyeShells = [], pupils = [], retinas = [];
+var EYE_R = 1.45, EYE_Z = -11.2, EYE_X = 3.6;
+EYES.forEach(function(e){
+  var ec = V(X[e]*EYE_X,0,EYE_Z);
+  var shell = new T.Mesh(new T.SphereGeometry(EYE_R,32,24),new T.MeshPhongMaterial({color:C.eye,transparent:true,opacity:0.22,depthWrite:false}));
+  shell.position.copy(ec); parts.eyes.g.add(shell); eyeShells.push(shell.material);
+  var pup = new T.Mesh(new T.CircleGeometry(0.42,24),new T.MeshBasicMaterial({color:C.fg,side:T.DoubleSide}));
+  pup.position.set(ec.x,ec.y,ec.z-EYE_R-0.01); parts.eyes.g.add(pup); pupils.push(pup.material);
+  QS.forEach(function(q){
+    [[1.1,false],[0.3,true]].forEach(function(spec){
+      var mac = spec[1];
+      var m = new T.Mesh(sphPatch(EYE_R+0.02+(mac?0.012:0),0,spec[0],PHI[q][0]+0.012,PHI[q][1]-0.012),
+        new T.MeshBasicMaterial({side:T.DoubleSide,transparent:true,opacity:mac?1:0.85}));
+      m.position.copy(ec); addVf(m,q[0],'eyes');
+      retinas.push({mesh:m,q:q,mac:mac});
+    });
+  });
+});
+
+/* ---------- fibre bundles ---------- */
+var fiberMat = new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0.95});
+var TUB = 44, RAD = 5;
+var segs = [], segBy = {};
+function makeBundle(pts,o){
+  var geoms=[], r=rng(o.seed||1), s;
+  for(s=0;s<o.strands;s++){
+    var off = V(r()-.5,r()-.5,r()-.5).multiplyScalar(o.spread*2);
+    var p2 = pts.map(function(p,i){ var t=i/(pts.length-1); var k=0.25+0.75*Math.sin(Math.PI*t); return p.clone().add(off.clone().multiplyScalar(k)); });
+    var g = new T.TubeGeometry(new T.CatmullRomCurve3(p2),TUB,o.radius,RAD,false);
+    g.setAttribute('color',new T.BufferAttribute(new Float32Array(g.attributes.position.count*3),3));
+    geoms.push(g);
+  }
+  return geoms;
+}
+var seedN = 1;
+function addSeg(o){
+  o.seed = seedN++; o.strands = o.strands||3;
+  o.geoms = makeBundle(o.pts,o);
+  o.curve = new T.CatmullRomCurve3(o.pts); o.len = o.curve.getLength();
+  o.meshes = o.geoms.map(function(g){ var m=new T.Mesh(g,fiberMat); addVf(m,o.q[0],o.part); return m; });
+  o.deadFrom = 1; segs.push(o);
+  segBy[o.stage+':'+(o.e||'')+':'+o.q+':'+(o.zone||'')] = o;
+  return o;
+}
+
+/* V1 sheets (calcarine banks). b=+1 upper bank (lower field), b=-1 lower bank (upper field) */
+var ZR = {per:[5.8,8.4], mac:[8.6,9.8]};
+function yR(z){ return 3.8*Math.sqrt(Math.max(0,1-Math.pow((z-1.8)/9.6,2)-Math.pow((0.45-2.2)/4.2,2))); }
+function sheetPoint(st,b,zr,u,f){
+  var z = zr[0]+(zr[1]-zr[0])*u;
+  var ymax = Math.min(2.3,0.82*yR(z));
+  return V(st*(0.35+f*(b>0?1.1:1.8)), b*(0.14+f*(ymax-0.14)), z);
+}
+function sheetGeo(st,b,zr){
+  var nu=6, nf=4, pos=[], idx=[], i, j;
+  for(i=0;i<=nu;i++) for(j=0;j<=nf;j++){ var p=sheetPoint(st,b,zr,i/nu,j/nf); pos.push(p.x,p.y,p.z); }
+  for(i=0;i<nu;i++) for(j=0;j<nf;j++){ var a=i*(nf+1)+j, bb=a+1, c=a+nf+1, d=c+1; idx.push(a,c,bb,bb,c,d); }
+  var g=new T.BufferGeometry(); g.setAttribute('position',new T.Float32BufferAttribute(pos,3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+
+/* build nerve, chiasm, tract segments for each eye and field quadrant */
+EYES.forEach(function(e){
+  var se = X[e];
+  QS.forEach(function(q){
+    var st = stOf(q), cross = (se!==st);
+    var phc = (PHI[q][0]+PHI[q][1])/2, ox = 0.17*Math.cos(phc), oy = 0.17*Math.sin(phc);
+    var ec = V(se*EYE_X,0,EYE_Z), th = 0.55;
+    var p0 = V(ec.x+(EYE_R+0.02)*Math.sin(th)*Math.cos(phc), ec.y+(EYE_R+0.02)*Math.sin(th)*Math.sin(phc), ec.z+(EYE_R+0.02)*Math.cos(th));
+    var lerp = function(a,b,t){ return a+(b-a)*t; };
+    var tgt = se*0.88;
+    var yb = -0.3+oy*0.8 + (cross?0.07:-0.07);
+    var nerve = [ p0,
+      V(ec.x+ox*0.5, oy*0.5, -9.55),
+      V(lerp(ec.x,tgt,0.45)+ox, oy-0.05, -8.0),
+      V(lerp(ec.x,tgt,0.85)+ox*0.9, oy-0.2, -6.2),
+      V(tgt+ox*0.7, yb, -5.1) ];
+    addSeg({stage:1,part:'nerves',e:e,q:q,pts:nerve,spread:0.06,radius:0.05});
+    var exit = V(st*0.88+ox*0.7, yb, -3.7);
+    var mid = cross ? V(ox*0.5, yb, -4.4) : V(st*1.0+ox*0.5, yb, -4.4);
+    addSeg({stage:2,part:'chiasm',e:e,q:q,pts:[nerve[4].clone(),mid,exit],spread:0.05,radius:0.05});
+    var tract = [ exit.clone(), V(st*1.6+ox*0.6, yb-0.2, -2.6), V(st*2.6+ox*0.4, -0.7+oy*0.5, -1.2),
+      V(st*3.25, -0.8+oy*0.4, 0.2), V(st*3.45, -0.8, 0.55) ];
+    addSeg({stage:3,part:'tracts',e:e,q:q,pts:tract,spread:0.06,radius:0.05});
+  });
+});
+
+/* radiations and cortex patches */
+var patches = [];
+QS.forEach(function(q){
+  var st = stOf(q), upperField = q.indexOf('up')>-1, b = upperField ? -1 : 1;
+  ['per','mac'].forEach(function(zone){
+    var zr = ZR[zone];
+    var end = sheetPoint(st,b,zr,0.5,0.45);
+    var tail = end.clone().add(V(st*1.3,b*0.5,-0.5));
+    var lgn = V(st*3.5,-0.8,1.1);
+    var route;
+    if(upperField){
+      route = [lgn, V(st*4.3,-1.3,-0.9), V(st*5.0,-1.8,-1.4), V(st*5.5,-1.7,0.6), V(st*4.9,-1.5,3.2), V(st*3.8,-1.3,5.4), tail, end];
+    } else {
+      route = [lgn, V(st*4.2,0.2,2.2), V(st*4.4,1.3,4.5), tail, end];
+    }
+    addSeg({stage:4,part:upperField?'meyer':'parietal',e:null,q:q,zone:zone,pts:route,spread:0.07,radius:0.045,strands:zone==='mac'?2:3});
+    var mat = new T.MeshBasicMaterial({side:T.DoubleSide,transparent:true,opacity:0.88});
+    var mesh = new T.Mesh(sheetGeo(st,b,zr),mat);
+    addVf(mesh,q[0],'v1');
+    var edge = new T.LineSegments(new T.EdgesGeometry(mesh.geometry),new T.LineBasicMaterial({color:C.fg,transparent:true,opacity:0.35}));
+    addVf(edge,q[0],'v1');
+    patches.push({mesh:mesh,mat:mat,q:q,zone:zone,edge:edge});
+  });
+});
+
+/* LGN and chiasm body */
+var lgns = [];
+[1,-1].forEach(function(st){
+  var m = new T.Mesh(new T.SphereGeometry(1,24,18),new T.MeshPhongMaterial({color:st===1?C.l:C.r,shininess:30}));
+  m.scale.set(0.6,0.45,0.75); m.position.set(st*3.5,-0.8,1.0);
+  addVf(m,st===1?'L':'R','lgn'); lgns.push({mesh:m,st:st});
+});
+var chiasmBody = new T.Mesh(new T.SphereGeometry(1,24,16),new T.MeshPhongMaterial({color:C.eye,transparent:true,opacity:0.18,depthWrite:false}));
+chiasmBody.scale.set(1.6,0.3,0.95); chiasmBody.position.set(0,-0.35,-4.4); parts.chiasm.g.add(chiasmBody);
+
+/* ---------- lesions ---------- */
+var ALL4 = QS.slice();
+var LES = [
+  {id:'nerve',group:'Before the chiasm',label:'Optic nerve',sided:true,tag:'monocular',
+   blocks:function(s){ return [{stage:1,p:0.55,eye:s,quads:ALL4,zone:null}]; },
+   at:function(s){ return [X[s]*2.3,-0.1,-7.4,0.5]; },
+   note:'Total loss of vision in the eye on the same side. The other eye is untouched. Seen in optic neuritis, ischaemic neuropathy, trauma.'},
+  {id:'chiasmC',group:'At the chiasm',label:'Central chiasm',sided:false,tag:'bitemporal',
+   blocks:function(){ return [{stage:2,p:0.5,eye:'R',quads:half('R'),zone:null},{stage:2,p:0.5,eye:'L',quads:half('L'),zone:null}]; },
+   at:function(){ return [0,-0.35,-4.4,0.65]; },
+   note:'Crossing nasal fibres from both eyes are cut, so each eye loses its temporal field. Classic cause: pituitary adenoma pressing from below.'},
+  {id:'chiasmL',group:'At the chiasm',label:'Lateral chiasm',sided:true,tag:'nasal',
+   blocks:function(s){ return [{stage:2,p:0.4,eye:s,quads:half(opp(s)),zone:null}]; },
+   at:function(s){ return [X[s]*1.3,-0.35,-4.5,0.45]; },
+   note:'Only the uncrossed temporal-retina fibres of one eye are hit, so that eye loses its nasal field. Both sides together give binasal hemianopia. Rare; e.g. calcified carotid arteries.'},
+  {id:'tract',group:'After the chiasm',label:'Optic tract',sided:true,tag:'homonymous',
+   blocks:function(s){ return [{stage:3,p:0.45,eye:null,quads:half(opp(s)),zone:null}]; },
+   at:function(s){ return [X[s]*2.3,-0.65,-1.7,0.45]; },
+   note:'Loss of the opposite half-field in both eyes (homonymous hemianopia). Often incongruous because fibres from the two eyes are not yet aligned. A lesion at the LGN looks similar.'},
+  {id:'meyer',group:'After the chiasm',label:'Meyer’s loop',sided:true,tag:'upper quadrant',
+   blocks:function(s){ return [{stage:4,p:0.3,eye:null,quads:[opp(s)+'-up'],zone:null}]; },
+   at:function(s){ return [X[s]*5.2,-1.7,-0.6,0.5]; },
+   note:'Fibres for the upper field loop forward through the temporal lobe. A lesion there removes the opposite upper quadrant, the “pie in the sky” defect. Temporal lobe tumour, stroke, or surgery.'},
+  {id:'parietal',group:'After the chiasm',label:'Parietal radiation',sided:true,tag:'lower quadrant',
+   blocks:function(s){ return [{stage:4,p:0.4,eye:null,quads:[opp(s)+'-lo'],zone:null}]; },
+   at:function(s){ return [X[s]*4.5,1.25,4.3,0.5]; },
+   note:'Fibres for the lower field run directly back under the parietal lobe. A lesion removes the opposite lower quadrant, the “pie on the floor” defect.'},
+  {id:'cuneus',group:'Visual cortex',label:'Cuneus (upper bank)',sided:true,tag:'lower quadrant',
+   blocks:function(s){ return [{stage:5,p:1,eye:null,quads:[opp(s)+'-lo'],zone:null}]; },
+   at:function(s){ var p=sheetPoint(X[s],1,ZR.per,0.4,0.6); return [p.x,p.y,p.z,0.5]; },
+   note:'The upper bank of the calcarine sulcus receives the lower field. Damage gives a congruous opposite inferior quadrantanopia.'},
+  {id:'lingual',group:'Visual cortex',label:'Lingual gyrus (lower bank)',sided:true,tag:'upper quadrant',
+   blocks:function(s){ return [{stage:5,p:1,eye:null,quads:[opp(s)+'-up'],zone:null}]; },
+   at:function(s){ var p=sheetPoint(X[s],-1,ZR.per,0.4,0.6); return [p.x,p.y,p.z,0.5]; },
+   note:'The lower bank of the calcarine sulcus receives the upper field. Damage gives a congruous opposite superior quadrantanopia.'},
+  {id:'occ',group:'Visual cortex',label:'Occipital lobe, macula spared',sided:true,tag:'hemianopia',
+   blocks:function(s){ return [{stage:5,p:1,eye:null,quads:half(opp(s)),zone:'per'}]; },
+   at:function(s){ return [X[s]*1.2,0,7.0,0.9,1.9,1.6]; },
+   note:'Posterior cerebral artery stroke removes the opposite half-field but keeps the central few degrees, because the occipital pole also gets blood from the middle cerebral artery.'},
+  {id:'pole',group:'Visual cortex',label:'Occipital pole',sided:true,tag:'central scotoma',
+   blocks:function(s){ return [{stage:5,p:1,eye:null,quads:half(opp(s)),zone:'mac'}]; },
+   at:function(s){ return [X[s]*1.1,0,9.3,0.55,1.2,1.0]; },
+   note:'The pole holds the macular representation. A lesion gives a small congruous homonymous central scotoma on the opposite side. Trauma, watershed infarct.'}
+];
+var LES_BY = {}; LES.forEach(function(d){ LES_BY[d.id]=d; });
+var active = {};        // key -> {def, side}
+var side = 'R';
+
+var markers = {};
+function markerKey(d,s){ return d.id+':'+(d.sided?s:'C'); }
+function buildMarker(d,s){
+  var a = d.at(s);
+  var m = new T.Mesh(new T.SphereGeometry(a[3],20,14),new T.MeshBasicMaterial({color:C.lesion,transparent:true,opacity:0.6,depthTest:false}));
+  m.scale.set(a[4]||1,a[5]||1,a[6]||1); m.position.set(a[0],a[1],a[2]); m.renderOrder=10; m.visible=false;
+  scene.add(m); m.userData.s0 = m.scale.clone(); markers[markerKey(d,s)] = m;
+}
+LES.forEach(function(d){ if(d.sided){ buildMarker(d,'R'); buildMarker(d,'L'); } else buildMarker(d,'R'); });
+
+/* ---------- labels ---------- */
+var LBL = [
+  ['Eye and retina','eyes',V(-5.3,0.2,-11.2)],
+  ['Optic nerve','nerves',V(-2.4,0.2,-7.5)],
+  ['Optic chiasm','chiasm',V(0,0.5,-4.4)],
+  ['Optic tract','tracts',V(-2.3,0.2,-1.6)],
+  ['Lateral geniculate nucleus','lgn',V(-3.5,0.7,1.0)],
+  ['Meyer’s loop','meyer',V(-5.5,-1.7,-0.4)],
+  ['Parietal radiation','parietal',V(-4.6,1.4,3.8)],
+  ['Primary visual cortex (V1)','v1',V(-1.2,1.4,9.4)]
+].map(function(a){
+  var el = document.createElement('div'); el.className='lbl';
+  var t = document.createElement('span'); t.className='t'; t.textContent=a[0]; el.appendChild(t);
+  stage.appendChild(el); return {el:el,part:a[1],pos:a[2]};
+});
+
+/* ---------- state ---------- */
+var B = {};
+function allBlocks(){
+  var out=[]; Object.keys(active).forEach(function(k){ var a=active[k]; a.def.blocks(a.side).forEach(function(b){ out.push(b); }); }); return out;
+}
+function matchQ(b,q){ return b.quads.indexOf(q)>-1; }
+function matchZ(b,z){ return !b.zone || b.zone===z; }
+
+function applyState(){
+  var blocks = allBlocks();
+  segs.forEach(function(s){ s.deadFrom=1; });
+  /* nerve, chiasm, tract */
+  segs.forEach(function(s){
+    if(s.stage>3) return;
+    blocks.forEach(function(b){
+      if(b.stage>3) return;
+      if((b.eye===null||b.eye===s.e) && matchQ(b,s.q)){
+        if(b.stage<s.stage) s.deadFrom=0; else if(b.stage===s.stage) s.deadFrom=Math.min(s.deadFrom,b.p);
+      }
+    });
+  });
+  /* radiation */
+  segs.forEach(function(s){
+    if(s.stage!==4) return;
+    var fed = EYES.some(function(e){
+      return ['1','2','3'].every(function(st){ return segBy[st+':'+e+':'+s.q+':'].deadFrom===1; });
+    });
+    if(!fed){ s.deadFrom=0; return; }
+    blocks.forEach(function(b){ if(b.stage===4 && matchQ(b,s.q) && matchZ(b,s.zone)) s.deadFrom=Math.min(s.deadFrom,b.p); });
+  });
+  /* cortex */
+  patches.forEach(function(p){
+    var rad = segBy['4::'+p.q+':'+p.zone];
+    p.alive = rad.deadFrom===1 && !blocks.some(function(b){ return b.stage===5 && matchQ(b,p.q) && matchZ(b,p.zone); });
+  });
+  lgns.forEach(function(l){
+    var vf = l.st===1?'L':'R';
+    l.alive = segs.some(function(s){ return s.stage===3 && s.q[0]===vf && s.deadFrom===1; });
+  });
+  /* field matrix */
+  B = {};
+  EYES.forEach(function(e){ B[e]={}; QS.forEach(function(q){ B[e][q]={mac:false,per:false}; }); });
+  blocks.forEach(function(b){
+    EYES.forEach(function(e){
+      if(b.eye!==null && b.eye!==e) return;
+      b.quads.forEach(function(q){
+        if(!b.zone||b.zone==='mac') B[e][q].mac=true;
+        if(!b.zone||b.zone==='per') B[e][q].per=true;
+      });
+    });
+  });
+  paint(); updateMarkers(); renderFields(); renderUi();
+}
+
+function paint(){
+  var white = new T.Color(1,1,1);
+  /* fibre vertex colours */
+  segs.forEach(function(s){
+    var live = vfColor(s.q), per = RAD+1;
+    s.geoms.forEach(function(g){
+      var arr = g.attributes.color.array, n = TUB+1, i, j;
+      for(i=0;i<n;i++){
+        var f = i/TUB, ok = s.deadFrom>=1 || f<s.deadFrom, c = ok?live:C.dead;
+        for(j=0;j<per;j++){ var k=(i*per+j)*3; arr[k]=c.r; arr[k+1]=c.g; arr[k+2]=c.b; }
+      }
+      g.attributes.color.needsUpdate=true;
+    });
+  });
+  retinas.forEach(function(r){ var c=vfColor(r.q).clone(); if(r.mac) c.lerp(white,0.4); r.mesh.material.color.copy(c); });
+  patches.forEach(function(p){
+    var c = p.alive ? vfColor(p.q).clone() : C.dead.clone();
+    if(p.alive && p.zone==='mac') c.lerp(white,0.35);
+    p.mat.color.copy(c); p.mat.opacity = p.alive?0.9:0.55; p.edge.material.color.copy(C.fg);
+  });
+  lgns.forEach(function(l){ l.mesh.material.color.copy(l.alive ? (l.st===1?C.l:C.r) : C.dead); });
+  brainMats.forEach(function(b){ b.m.color.copy(C.brain); });
+  eyeShells.forEach(function(m){ m.color.copy(C.eye); });
+  chiasmBody.material.color.copy(C.eye);
+  pupils.forEach(function(m){ m.color.copy(C.fg); });
+  Object.keys(markers).forEach(function(k){ markers[k].material.color.copy(C.lesion); });
+  pulses.forEach(function(p){ p.m.material.color.copy(vfColor(p.q).clone().lerp(white,0.55)); });
+}
+function updateMarkers(){
+  Object.keys(markers).forEach(function(k){ markers[k].visible = !!active[k]; });
+}
+
+/* ---------- visibility ---------- */
+function updateVis(){
+  PARTS.forEach(function(p){ parts[p].g.visible = parts[p].on; });
+  vfMeshes.forEach(function(m){ m.visible = sideOn[m.userData.vf]; });
+  var lab = $('#optLabels').checked;
+  LBL.forEach(function(l){ l.el.style.display = (lab && parts[l.part].on) ? '' : 'none'; });
+}
+function segVisible(s){ return parts[s.part].on && sideOn[s.q[0]]; }
+
+/* ---------- signal pulses ---------- */
+var pulses = [];
+EYES.forEach(function(e){ QS.forEach(function(q){
+  var m = new T.Mesh(new T.SphereGeometry(0.15,12,10),new T.MeshBasicMaterial({color:0xffffff}));
+  m.visible=false; scene.add(m);
+  pulses.push({e:e,q:q,m:m,d:Math.random()*18,zone:'per'});
+}); });
+var signalOn = false, SPEED = 4.5;
+function stepPulses(dt){
+  pulses.forEach(function(p){
+    if(!signalOn){ p.m.visible=false; return; }
+    var chain = [segBy['1:'+p.e+':'+p.q+':'],segBy['2:'+p.e+':'+p.q+':'],segBy['3:'+p.e+':'+p.q+':'],segBy['4::'+p.q+':'+p.zone]];
+    var acc=0, limit=null, i;
+    for(i=0;i<chain.length;i++){ var s=chain[i]; if(s.deadFrom<1){ limit=acc+s.deadFrom*s.len; break; } acc+=s.len; }
+    if(limit===null) limit=acc;
+    if(limit<0.05){ p.m.visible=false; return; }
+    p.d += dt*SPEED;
+    if(p.d>=limit){ p.d=0; p.zone = p.zone==='per'?'mac':'per'; }
+    var d=p.d, seg=null;
+    for(i=0;i<chain.length;i++){ if(d<=chain[i].len){ seg=chain[i]; break; } d-=chain[i].len; }
+    if(!seg){ seg=chain[3]; d=seg.len; }
+    p.m.position.copy(seg.curve.getPointAt(Math.max(0,Math.min(1,d/seg.len))));
+    p.m.visible = segVisible(seg);
+  });
+}
+
+/* ---------- camera ---------- */
+var fitCache = {top:40,oblique:38,side:34};
+var vh=1,vw=1;
+function resize(){
+  var w = stage.clientWidth, h = stage.clientHeight; if(!w||!h) return;
+  vw=w; vh=h; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix();
+  var tv = Math.tan(camera.fov*Math.PI/360), a=w/h;
+  var fit = function(hv,hw){ return Math.max(hv/tv, hw/(tv*a)); };
+  fitCache.top = fit(13.5,8.6)*1.04; fitCache.oblique = fit(13,9)*1.0; fitCache.side = fit(5,13.5)*1.04;
+}
+var PRESET = {top:[0,1,0.08],oblique:[0.5,0.78,0.62],side:[1,0.1,0.0]};
+var tween = null;
+function goView(name,instant){
+  var dir = new T.Vector3(PRESET[name][0],PRESET[name][1],PRESET[name][2]).normalize();
+  var to = dir.multiplyScalar(fitCache[name]).add(TARGET);
+  if(instant||reduce){ camera.position.copy(to); controls.target.copy(TARGET); controls.update(); return; }
+  tween = {t0:performance.now(),dur:700,from:camera.position.clone(),to:to,tf:controls.target.clone()};
+}
+if(window.ResizeObserver) new ResizeObserver(resize).observe(stage); else window.addEventListener('resize',resize);
+resize(); goView('oblique',true);
+
+/* ---------- render loop ---------- */
+var last = performance.now();
+function frame(now){
+  requestAnimationFrame(frame);
+  var dt = Math.min(0.05,(now-last)/1000); last=now;
+  if(tween){
+    var k = Math.min(1,(now-tween.t0)/tween.dur), e = k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+    camera.position.lerpVectors(tween.from,tween.to,e); controls.target.lerpVectors(tween.tf,TARGET,e);
+    if(k>=1) tween=null;
+  }
+  controls.update();
+  stepPulses(dt);
+  if(!reduce){
+    var s = 1+0.1*Math.sin(now/260);
+    Object.keys(markers).forEach(function(key){ var m=markers[key]; if(m.visible) m.scale.copy(m.userData.s0).multiplyScalar(s); });
+  }
+  var v = new T.Vector3();
+  LBL.forEach(function(l){
+    if(l.el.style.display==='none') return;
+    v.copy(l.pos).project(camera);
+    if(v.z>1){ l.el.style.visibility='hidden'; return; }
+    l.el.style.visibility='visible';
+    l.el.style.transform='translate('+((v.x*0.5+0.5)*vw).toFixed(1)+'px,'+((-v.y*0.5+0.5)*vh).toFixed(1)+'px)';
+  });
+  renderer.render(scene,camera);
+}
+requestAnimationFrame(frame);
+
+/* ---------- field display ---------- */
+function polar(r,a){ var t=a*Math.PI/180; return [100+r*Math.cos(t),100+r*Math.sin(t)]; }
+function sector(r0,r1,a0,a1){
+  var p1=polar(r1,a0), p2=polar(r1,a1), f=function(n){ return n.toFixed(2); };
+  if(r0===0) return 'M100 100L'+f(p1[0])+' '+f(p1[1])+'A'+r1+' '+r1+' 0 0 1 '+f(p2[0])+' '+f(p2[1])+'Z';
+  var p3=polar(r0,a1), p4=polar(r0,a0);
+  return 'M'+f(p4[0])+' '+f(p4[1])+'L'+f(p1[0])+' '+f(p1[1])+'A'+r1+' '+r1+' 0 0 1 '+f(p2[0])+' '+f(p2[1])+
+    'L'+f(p3[0])+' '+f(p3[1])+'A'+r0+' '+r0+' 0 0 0 '+f(p4[0])+' '+f(p4[1])+'Z';
+}
+var ANG = {'L-up':[180,270],'R-up':[270,360],'R-lo':[0,90],'L-lo':[90,180]};
+function fieldSVG(e){
+  var s = '<svg viewBox="0 0 200 200" role="img" aria-label="Visual field of the '+(e==='L'?'left':'right')+' eye">';
+  QS.forEach(function(q){
+    [['mac',0,26],['per',26,90]].forEach(function(z){
+      s += '<path d="'+sector(z[1],z[2],ANG[q][0],ANG[q][1])+'" class="'+(B[e][q][z[0]]?'fb':'fs-'+q[0])+'"/>';
+    });
+  });
+  s += '<circle class="ring" cx="100" cy="100" r="90"/><line class="cross" x1="10" y1="100" x2="190" y2="100"/><line class="cross" x1="100" y1="10" x2="100" y2="190"/>';
+  s += '<circle class="fix" cx="100" cy="100" r="2.6"/>';
+  s += '<ellipse class="bs" cx="'+(e==='R'?152:48)+'" cy="106" rx="6" ry="8"/>';
+  s += '<text class="side" x="4" y="198">L</text><text class="side" x="190" y="198">R</text></svg>';
+  return s;
+}
+function classify(){
+  var full=function(e,q){ return B[e][q].mac&&B[e][q].per; }, none=function(e,q){ return !B[e][q].mac&&!B[e][q].per; };
+  var eyeAll=function(e){ return QS.every(function(q){ return full(e,q); }); };
+  var eyeNone=function(e){ return QS.every(function(q){ return none(e,q); }); };
+  if(eyeNone('L')&&eyeNone('R')) return 'Normal visual fields';
+  if(eyeAll('L')&&eyeAll('R')) return 'Blindness in both eyes';
+  if(eyeAll('R')&&eyeNone('L')) return 'Blindness in the right eye';
+  if(eyeAll('L')&&eyeNone('R')) return 'Blindness in the left eye';
+  var same = QS.every(function(q){ return B.L[q].mac===B.R[q].mac && B.L[q].per===B.R[q].per; });
+  var set=function(a){ return a.slice().sort().join(','); };
+  if(same){
+    var f=QS.filter(function(q){ return full('L',q); });
+    var mo=QS.filter(function(q){ return B.L[q].mac&&!B.L[q].per; });
+    var po=QS.filter(function(q){ return B.L[q].per&&!B.L[q].mac; });
+    var N={'L-lo,L-up':'Left homonymous hemianopia','R-lo,R-up':'Right homonymous hemianopia','L-up':'Left superior quadrantanopia',
+      'L-lo':'Left inferior quadrantanopia','R-up':'Right superior quadrantanopia','R-lo':'Right inferior quadrantanopia',
+      'L-up,R-up':'Superior altitudinal field loss','L-lo,R-lo':'Inferior altitudinal field loss'};
+    if(f.length&&!mo.length&&!po.length) return N[set(f)]||'Combined homonymous field loss';
+    if(!f.length&&po.length&&!mo.length){
+      var sp=set(po);
+      if(sp==='L-lo,L-up') return 'Left homonymous hemianopia with macular sparing';
+      if(sp==='R-lo,R-up') return 'Right homonymous hemianopia with macular sparing';
+      return 'Homonymous field loss with macular sparing';
+    }
+    if(!f.length&&mo.length&&!po.length){
+      var sm=set(mo);
+      if(sm==='L-lo,L-up') return 'Left homonymous hemianopic central scotoma';
+      if(sm==='R-lo,R-up') return 'Right homonymous hemianopic central scotoma';
+      return 'Homonymous central scotoma';
+    }
+    return 'Combined homonymous field loss';
+  }
+  var hb=function(e,v){ return half(v).every(function(q){ return full(e,q); }) && half(opp(v)).every(function(q){ return none(e,q); }); };
+  if(hb('R','R')&&hb('L','L')) return 'Bitemporal hemianopia';
+  if(hb('R','L')&&hb('L','R')) return 'Binasal hemianopia';
+  var d=function(e){
+    if(eyeNone(e)) return 'normal';
+    if(eyeAll(e)) return 'no vision';
+    if(hb(e,'R')) return e==='R'?'temporal hemianopia':'nasal hemianopia';
+    if(hb(e,'L')) return e==='R'?'nasal hemianopia':'temporal hemianopia';
+    return 'partial loss';
+  };
+  return 'Right eye: '+d('R')+'. Left eye: '+d('L')+'.';
+}
+function renderFields(){
+  $('#fld-L').innerHTML = fieldSVG('L'); $('#fld-R').innerHTML = fieldSVG('R');
+  $('#verdict').textContent = classify();
+  renderView();
+}
+
+/* ---------- UI: structures ---------- */
+var PART_DEF = [
+  ['eyes','Eyes and retina','',''],['nerves','Optic nerves','',''],['chiasm','Optic chiasm','',''],['tracts','Optic tracts','',''],
+  ['lgn','Lateral geniculate nucleus','',''],['meyer','Radiation: Meyer’s loop','upper field','both'],['parietal','Radiation: parietal','lower field','both'],
+  ['v1','Visual cortex (V1)','',''],['brain','Brain outline','','']
+];
+var soloPart = null;
+var rowsEl = $('#partRows');
+PART_DEF.forEach(function(d){
+  var row = document.createElement('div'); row.className='row';
+  row.innerHTML = '<label><input type="checkbox" checked data-part="'+d[0]+'"><i class="sw '+(['meyer','parietal','nerves','chiasm','tracts','v1'].indexOf(d[0])>-1?'both':'')+'"></i><span>'+d[1]+(d[2]?'<small>'+d[2]+'</small>':'')+'</span></label><button class="btn ghost solo" type="button" data-solo="'+d[0]+'" aria-pressed="false" title="Show only this structure">Solo</button>';
+  rowsEl.appendChild(row);
+});
+function syncChecks(){
+  rowsEl.querySelectorAll('input[data-part]').forEach(function(c){ c.checked = parts[c.dataset.part].on; });
+  rowsEl.querySelectorAll('[data-solo]').forEach(function(b){ var on = soloPart===b.dataset.solo; b.setAttribute('aria-pressed',on?'true':'false'); });
+  updateVis();
+}
+rowsEl.addEventListener('change',function(ev){
+  var c = ev.target.closest('input[data-part]'); if(!c) return;
+  parts[c.dataset.part].on = c.checked; soloPart=null; syncChecks();
+});
+rowsEl.addEventListener('click',function(ev){
+  var b = ev.target.closest('[data-solo]'); if(!b) return;
+  var p = b.dataset.solo;
+  if(soloPart===p){ PARTS.forEach(function(k){ parts[k].on=true; }); soloPart=null; }
+  else { PARTS.forEach(function(k){ parts[k].on = (k===p); }); soloPart=p; }
+  syncChecks();
+});
+$('#showAll').addEventListener('click',function(){ PARTS.forEach(function(k){ parts[k].on=true; }); soloPart=null; syncChecks(); });
+$('#hideAll').addEventListener('click',function(){ PARTS.forEach(function(k){ parts[k].on=false; }); soloPart=null; syncChecks(); });
+$('#sideL').addEventListener('change',function(e){ sideOn.L=e.target.checked; updateVis(); });
+$('#sideR').addEventListener('change',function(e){ sideOn.R=e.target.checked; updateVis(); });
+$('#optLabels').addEventListener('change',updateVis);
+var sigBox = $('#optSignal'); sigBox.checked = !reduce; signalOn = !reduce;
+sigBox.addEventListener('change',function(){ signalOn=sigBox.checked; });
+$('#brainOp').addEventListener('input',function(e){
+  var k = e.target.value/50; brainMats.forEach(function(b){ b.m.opacity = Math.min(1,b.base*k); });
+});
+document.querySelectorAll('[data-view]').forEach(function(b){ b.addEventListener('click',function(){ goView(b.dataset.view); }); });
+
+/* ---------- UI: lesions ---------- */
+var groupsEl = $('#lesionGroups');
+(function(){
+  var order=[], map={};
+  LES.forEach(function(d){ if(!map[d.group]){ map[d.group]=[]; order.push(d.group); } map[d.group].push(d); });
+  order.forEach(function(g){
+    var h = document.createElement('h3'); h.textContent=g; groupsEl.appendChild(h);
+    var box = document.createElement('div'); box.className='lgrp';
+    map[g].forEach(function(d){
+      var b = document.createElement('button'); b.type='button'; b.className='btn lbtn'; b.dataset.les=d.id;
+      b.innerHTML = '<span>'+d.label+'</span><span>'+d.tag+'</span>'; box.appendChild(b);
+    });
+    groupsEl.appendChild(box);
+  });
+})();
+function sideName(s){ return s==='R'?'Right':'Left'; }
+function lesName(a){ return a.def.sided ? sideName(a.side)+' '+a.def.label.toLowerCase() : a.def.label; }
+groupsEl.addEventListener('click',function(ev){
+  var b = ev.target.closest('[data-les]'); if(!b) return;
+  var d = LES_BY[b.dataset.les], k = markerKey(d,side);
+  if(active[k]) delete active[k]; else active[k] = {def:d,side:side};
+  applyState();
+});
+function setSide(s){
+  side=s;
+  $('#sideBtnR').classList.toggle('on',s==='R'); $('#sideBtnL').classList.toggle('on',s==='L');
+  $('#sideBtnR').setAttribute('aria-pressed',s==='R'?'true':'false'); $('#sideBtnL').setAttribute('aria-pressed',s==='L'?'true':'false');
+  renderUi();
+}
+$('#sideBtnR').addEventListener('click',function(){ setSide('R'); });
+$('#sideBtnL').addEventListener('click',function(){ setSide('L'); });
+$('#clearLes').addEventListener('click',function(){ active={}; applyState(); });
+function renderUi(){
+  groupsEl.querySelectorAll('[data-les]').forEach(function(b){
+    var d = LES_BY[b.dataset.les], on = !!active[markerKey(d,side)];
+    b.classList.toggle('on',on); b.setAttribute('aria-pressed',on?'true':'false');
+  });
+  var chips = $('#chips'), keys = Object.keys(active);
+  chips.innerHTML = '';
+  if(!keys.length){ var p=document.createElement('p'); p.className='empty'; p.textContent='None yet. Pick a lesion above.'; chips.appendChild(p); }
+  keys.forEach(function(k){
+    var c = document.createElement('span'); c.className='chip';
+    var t = document.createElement('span'); t.textContent = lesName(active[k]);
+    var x = document.createElement('button'); x.type='button'; x.textContent='×'; x.setAttribute('aria-label','Remove '+lesName(active[k]));
+    x.addEventListener('click',function(){ delete active[k]; applyState(); });
+    c.appendChild(t); c.appendChild(x); chips.appendChild(c);
+  });
+  var notes = $('#notes'); notes.innerHTML='';
+  keys.forEach(function(k){
+    var a = active[k], li = document.createElement('li');
+    var b = document.createElement('b'); b.textContent = lesName(a)+'. ';
+    li.appendChild(b); li.appendChild(document.createTextNode(a.def.note)); notes.appendChild(li);
+  });
+}
+
+/* ---------- simulated patient view ---------- */
+var VWD = 320, VHT = 180;
+var vctx = $('#viewCanvas').getContext('2d');
+var baseData = null, viewEye = 'both';
+function drawScene(){
+  var c = document.createElement('canvas'); c.width=VWD; c.height=VHT; var g=c.getContext('2d');
+  var sky = g.createLinearGradient(0,0,0,110); sky.addColorStop(0,'#6fb4f5'); sky.addColorStop(1,'#d9efff');
+  g.fillStyle=sky; g.fillRect(0,0,VWD,VHT);
+  g.fillStyle='#fff'; [[40,28,16],[56,24,13],[26,30,11],[70,32,10]].forEach(function(a){ g.beginPath(); g.arc(a[0],a[1],a[2],0,7); g.fill(); });
+  g.fillStyle='#ffd23c'; g.beginPath(); g.arc(268,32,16,0,7); g.fill();
+  g.fillStyle='#6fae6a'; g.beginPath(); g.ellipse(80,112,120,26,0,Math.PI,0); g.fill();
+  g.fillStyle='#5a9a5c'; g.beginPath(); g.ellipse(250,114,110,22,0,Math.PI,0); g.fill();
+  g.fillStyle='#4f9a4a'; g.fillRect(0,108,VWD,72);
+  g.fillStyle='#55575f'; g.beginPath(); g.moveTo(150,108); g.lineTo(170,108); g.lineTo(270,180); g.lineTo(50,180); g.closePath(); g.fill();
+  g.fillStyle='#f5f5f5'; [[160,114,2,5],[160,126,3,8],[160,144,4,12],[160,166,6,16]].forEach(function(a){ g.fillRect(a[0]-a[2]/2,a[1],a[2],a[3]); });
+  g.fillStyle='#d9b27c'; g.fillRect(24,66,56,46);
+  g.fillStyle='#b8312f'; g.beginPath(); g.moveTo(18,67); g.lineTo(52,40); g.lineTo(86,67); g.closePath(); g.fill();
+  g.fillStyle='#6b4423'; g.fillRect(46,88,13,24);
+  g.fillStyle='#bfe3ff'; g.fillRect(30,74,12,12); g.fillRect(64,74,12,12);
+  g.fillStyle='#7a4e2a'; g.fillRect(246,74,9,40);
+  g.fillStyle='#2f8a3c'; g.beginPath(); g.arc(250,66,26,0,7); g.fill(); g.beginPath(); g.arc(236,76,16,0,7); g.fill(); g.beginPath(); g.arc(266,76,16,0,7); g.fill();
+  g.fillStyle='#e9503c'; g.beginPath(); g.arc(88,150,13,0,7); g.fill();
+  g.fillStyle='#ffd23c'; g.beginPath(); g.arc(84,146,4,0,7); g.fill();
+  g.fillStyle='#8a8f99'; g.fillRect(236,120,4,40);
+  g.fillStyle='#cc1f2c'; g.beginPath();
+  for(var i=0;i<8;i++){ var a=Math.PI/8+i*Math.PI/4; g.lineTo(238+17*Math.cos(a),118+17*Math.sin(a)); }
+  g.closePath(); g.fill();
+  g.fillStyle='#fff'; g.font='bold 9px sans-serif'; g.textAlign='center'; g.textBaseline='middle'; g.fillText('STOP',238,118);
+  g.fillStyle='#2b3a67'; g.fillRect(143,96,10,20); g.beginPath(); g.arc(148,91,6,0,7); g.fill();
+  g.strokeStyle='#000'; g.lineWidth=1.6; g.beginPath(); g.moveTo(155,86); g.lineTo(165,86); g.moveTo(160,81); g.lineTo(160,91); g.stroke();
+  g.strokeStyle='#fff'; g.lineWidth=.6; g.beginPath(); g.moveTo(155,86); g.lineTo(165,86); g.moveTo(160,81); g.lineTo(160,91); g.stroke();
+  baseData = g.getImageData(0,0,VWD,VHT);
+}
+function renderView(){
+  if(!baseData || !B.L) return;
+  var out = vctx.createImageData(VWD,VHT), d = baseData.data, o = out.data, R = VHT/2, x, y;
+  for(y=0;y<VHT;y++) for(x=0;x<VWD;x++){
+    var dx = x+0.5-VWD/2, dy = y+0.5-VHT/2;
+    var q = (dx<0?'L':'R')+'-'+(dy<0?'up':'lo'), z = Math.hypot(dx,dy)/R<0.29 ? 'mac' : 'per';
+    var bl = B.L[q][z], br = B.R[q][z], lost;
+    if(viewEye==='both') lost = (bl&&br)?2:((bl||br)?1:0);
+    else if(viewEye==='L') lost = bl?2:0; else lost = br?2:0;
+    var f = lost===2 ? 0 : lost===1 ? 0.45 : 1, i = (y*VWD+x)*4;
+    o[i]=d[i]*f+5*(1-f); o[i+1]=d[i+1]*f+7*(1-f); o[i+2]=d[i+2]*f+14*(1-f); o[i+3]=255;
+  }
+  vctx.putImageData(out,0,0);
+  $('#viewNote').textContent = viewEye==='both'
+    ? 'Black: lost in both eyes. Dim: seen by one eye only. Cross marks fixation.'
+    : 'Showing the '+(viewEye==='L'?'left':'right')+' eye alone. Black: lost. Cross marks fixation.';
+}
+document.querySelectorAll('[data-eye]').forEach(function(b){
+  b.addEventListener('click',function(){
+    viewEye = b.dataset.eye;
+    document.querySelectorAll('[data-eye]').forEach(function(k){ var on=k===b; k.classList.toggle('on',on); k.setAttribute('aria-pressed',on?'true':'false'); });
+    renderView();
+  });
+});
+drawScene();
+(function(){
+  var box = $('.viewbox'), btn = $('#vbToggle');
+  btn.addEventListener('click',function(){
+    var c = box.classList.toggle('collapsed');
+    btn.textContent = c ? 'Show' : 'Hide'; btn.setAttribute('aria-expanded', c?'false':'true');
+  });
+  if(window.matchMedia && matchMedia('(max-width:700px)').matches){ box.classList.add('collapsed'); btn.textContent='Show'; btn.setAttribute('aria-expanded','false'); }
+})();
+
+/* ---------- theme changes ---------- */
+function onTheme(){ readTheme(); paint(); }
+if(window.matchMedia){ var mq = matchMedia('(prefers-color-scheme: dark)'); if(mq.addEventListener) mq.addEventListener('change',onTheme); }
+new MutationObserver(onTheme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+updateVis();
+applyState();
+})();
+</script>
+
+</body></html>
